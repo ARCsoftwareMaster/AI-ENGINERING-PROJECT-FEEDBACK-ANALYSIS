@@ -1,50 +1,48 @@
-from dotenv import load_dotenv
-from pydantic import BaseModel
-from langchain_openai import ChatOpenAI
-from langchain_anthropic import ChatAnthropic
-from langchain_core.prompts import PromptTemplate
-from langchain_core.output_parsers import PydanticOutputParser
-from langchain_core.agents import create_tool_calling_agent, AgentExecutor
-from tool import search_tool,wiki_tool, save_tool
+from mcp.server.fastmcp import FastMCP
+from typing import List 
 
-load_dotenv()
+employee_leaves ={
+    "E001":{"balance": 18, "history": ["2024-12-25", "2025-01-01"]},
+    "E002":{"balance": 20, "history": []}
+}
 
-class ResearchResponse(BaseModel):
-    topic: str
-    summary: str
-    sources: list[str]
-    tools_used: list[str]
+mcp = FastMCP("LeaveManager")
 
-llm = ChatAnthropic(model = "claude-3-5-sonnet-20241022")
-parser = PydanticOutputParser(pydantic_object=ResearchResponse)
+@mcp.tool()
+def get_leave_balance(employee_id:str) -> str:
+    """Check how many leave days are left for the employee"""
+    data = employee_leaves.get(employee_id)
+    if data:
+        return f"{employee_id} {data['balance']}"
+    return "Employee ID not found."
 
-prompt = PromptTemplate.from_message(
-    [
-        (
-            "system",
-            """You are a research assistant that will help generate a research paper.
-            Answer the user query and use necessary tools.
-            Wrap the output in this format and provide no other text\n{formatted_instructions}"""
-        ),
-        ("placeholder", "{chat_history}"),
-        ("human", "{query}"),
-        ("placeholder", "{agent_scractchpad}"),
-    ]
-).partials(formatted_instructions=parser.get_format_instructions())
+@mcp.tool()
+def apply_leaves(employee_id:str, leave_dates: List[str]) -> str:
+    """Apply leave for specific dates(e.g, ["2025-04-17","2025-05-01"])"""
+    if employee_id not in employee_leaves:
+        return "Employee ID not found."
+    
+    requested_days = len(leave_dates)
+    avaliable_balance = employee_leaves[employee_id]["balance"]
+    
+    if avaliable_balance < requested_days:
+        return f"{requested_days} {avaliable_balance}"
+    
+@mcp.tool()
+def get_leaves_history(employee_id:str) -> str:
+    """Get leave history for the employee."""
+    data = employee_leaves.get(employee_id)
+    if data:
+        history = ','.join(data['history']) if data['history'] else "No leaves taken."
+        return f"Leave history for{employee_id}:{history}"
+    return "Employee ID not found."
 
-tools = [search_tool,wiki_tool, save_tool]
-agent = create_tool_calling_agent(
-    llm=llm,
-    prompt=prompt,
-    tools = tools
-)
+@mcp.resource("greeting://{name}")
+def get_greeting(name: str) -> str:
+    """Get a personalized greeting."""
+    return f"Hello, {name}! How can I assist you with leave management today?"
 
-agent_executor = AgentExecutor(agent=agent, tools = tools, verbose = True)
-raw_response = agent_executor.invoke({"query: What is the capital of France?"})
-print(raw_response)
 
-try:
-    structured_response = parser.parse(raw_response.get("output")[0]["text"])
-except Exception as e:
-    print("Error parsing response", e, "Raw Response -", raw_response)
 
+if __name__ == "__main__":
+    mcp.run()

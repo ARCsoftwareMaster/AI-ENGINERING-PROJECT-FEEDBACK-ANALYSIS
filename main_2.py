@@ -1,78 +1,161 @@
-import requests
-import streamlit as st
-from collections import Counter
-from database import init_db, load_historical, save_result, DB_FILE
+from crewai import Agent, Crew, LLM, Task, Process
+from typing import List
+from dotenv import load_dotenv
+from pydantic import BaseModel,Field
+from crewai.project import agent,CrewBase,crew,task
+from datetime import datetime
+from crewai_tools import SerperDevTool,ScrapeWebsiteTool,DirectoryReadTool,FileWriterTool,FileReadTool
 
-API = ''
+_ = load_dotenv()
+llm = LLM(
+    model="",
+    temperature=0.7
+)
 
-init_db()
+class Content(BaseModel):
+    content_type: str = Field(..., description="")
+    topic: str = Field(..., description="")
+    tags: List[str] = Field(..., description="")
+    content: str = Field(..., description="")
+    target_audience: str = Field(..., description="")
 
-st.title("Customer Feedback Analyzer")
-st.write("Paste your customer reviews below, one review per line.")
-
-reviews_text = st.text_area("Reviews", height=200)
-
-if st.button("Analyze"):
-    reviews = [line.strip() for line in reviews_text.split("\n") if line.strip() ]
-
-    if not reviews:
-        st.warning("Please paste at least one review.")
-    else:
-        results = []
-        for review in reviews:
-            try:
-                response = requests.post(API, json={"text": review})
-                data = response.json()
-                results.append({
-                    "review": review,
-                    "label": data["label"],
-                    "score": data["score"],
-                    "theme": data["theme"]
-                })
-
-            except Exception:
-                results.append({
-                                    "review": review,
-                                    "label": "error",
-                                    "score": 0,
-                                    "theme": "error"
-                                })
-
-        st.session_state.results = results
-if "results" in st.session_state:
-    results = st.session_state.results
-
-    st.subheader("Results")
-    st.dataframe(results)
-
-    scores = [r["score"] for r in results if r["label"]!= "error"]
-    positive = [ r for r in results if r["score"] == "positive"]
-    themes = [r["score"] for r in results if r["theme"]!= "error"]
-
-    st.subheader("Summary")
-    col1, col2, col3 = st.columns(3)
-    col1.metric("Reviews", len(results))
-    if scores:
-        col2.metric("Average score", round(sum(scores) / len(scores), 1))
-        col3.metric("% Positive", f"{round(len(positive) / len(results) * 100)}%")
-
-    if themes:
-        top_theme = Counter(themes).most_common(1)[0][0]
-        st.info(f"Customers talk most about: **{top_theme}**")
-
-    if st.button(""):
-        save_result(results)
-        st.success(f"Saved {len(results)} reviews to {DB_FILE}")
-
-
-with st.expander("Saved history (all reviews in the database)"):
-    hisory = load_historical
-    if hisory():
-        st.write(f"Total saved so far:{len(hisory)}")
-        st.dataframe(
-            [{"review": r[0], "label": r[1], "score": r[2], "theme": r[3]} for r in hisory]
+@CrewBase
+class TheMarketing():
+    """The marketing crew is responsible for creating and executing marketting stratigies, content creation, and"""
+    agent_config = 'config/agents.yaml'
+    task_config = 'config/tasks.yaml'
+    
+    @agent
+    def head_of_marketing(self) -> Agent:
+        return Agent(
+            config=self.agent_config['head_of_marketing'],
+            tools=[
+                SerperDevTool(),
+                ScrapeWebsiteTool(),
+                DirectoryReadTool('resources/drafts'),
+                FileWriterTool(),
+                FileReadTool()
+            ],
+            reasoning=True,
+            inject_date=True,
+            llm=llm,
+            allow_delegation=True,
+            max_rpm=3
         )
-
-    else:
-        st.write("Nothing saved yet.")
+        
+    @agent
+    def seo_specialist(self) -> Agent:
+            return Agent(
+                config=self.agent_config['seo_specialist'],
+                tools=[
+                    SerperDevTool(),
+                    ScrapeWebsiteTool(),
+                    DirectoryReadTool('resources/drafts'),
+                    FileWriterTool(),
+                    FileReadTool()
+                ],
+                reasoning=True,
+                inject_date=True,
+                llm=llm,
+                allow_delegation=True,
+                max_rpm=3
+            )
+            
+    @agent
+    def content_writer_blogs(self) -> Agent:
+            return Agent(
+                config=self.agent_config['content_writer_blogs'],
+                tools=[
+                    SerperDevTool(),
+                    ScrapeWebsiteTool(),
+                    DirectoryReadTool('resources/drafts'),
+                    FileWriterTool(),
+                    FileReadTool()
+                ],
+                reasoning=True,
+                inject_date=True,
+                llm=llm,
+                allow_delegation=True,
+                max_rpm=3
+            )
+            
+    @agent
+    def content_creator_marketing(self) -> Agent:
+            return Agent(
+                config=self.agent_config['content_creator_marketing'],
+                tools=[
+                    SerperDevTool(),
+                    ScrapeWebsiteTool(),
+                    DirectoryReadTool('resources/drafts'),
+                    FileWriterTool(),
+                    FileReadTool()
+                ],
+                reasoning=True,
+                inject_date=True,
+                llm=llm,
+                allow_delegation=True,
+                max_iter=30,
+                max_rpm=3
+            )
+            
+    @task
+    def create_content_calendar(self) -> Task:
+        return Task(
+            config=self.task_config['create_content_calendar'],
+            agent=self.content_writer_social_media()
+        )
+      
+    @task  
+    def prepare_post_drafts(self) -> Task:
+            return Task(
+                config=self.task_config[' prepare_post_drafts'],
+                agent=self.content_writer_social_media(),
+                output_json=Content
+            )
+            
+    @task      
+    def seo_optimization(self) -> Task:
+            return Task(
+                config=self.task_config['seo_optimization'],
+                agent=self.content_writer_social_media(),
+                output_json=Content
+            )
+            
+    def prepare_scripts_for_reels(self) -> Task:
+            return Task(
+                config=self.task_config['prepare_scripts_for_reels'],
+                agent=self.content_writer_social_media(),
+                output_json=Content
+            )
+            
+    @crew 
+    def markettingcrew(self) -> Crew:
+        """Creates the Marketing Crew"""
+        return Crew(
+            agents=self.agents,
+            tasks=self.tasks,
+            process=Process.sequential,
+            verbose=True,
+            planning=True,
+            planning_llm=llm,
+            max_rpm=3
+        )
+        
+if __name__ == "__main__":
+    
+    inputs = {
+        "product_name":"AI Powered Excel Automation Tool",
+        "target_audience":"Small and Medium Enterprises (SMEs)",
+        "product_description":"A tool that automates repetitive tasks in Excel using AI",
+        "budget":"Rs. 50,000",
+        "current_date": datetime.now().strftime("%Y-%m-%d")
+    }
+    
+    crew = TheMarketing()
+    crew.markettingcrew().kickoff(inputs=inputs)
+    print("Marketing crew has been succesfully created and run.")
+        
+  
+        
+        
 
