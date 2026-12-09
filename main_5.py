@@ -1,51 +1,45 @@
-import json 
-import matplotlib.pyplot as plt
-import os
-from datetime import datetime,timedelta
-import requests 
 import pandas as pd
+import os
+os.environ["TRANSFORMERS_VERBOSITY"] = "error"
+from langchain_core.documents import Document
+from langchain_chroma import Chroma
+from langchain_huggingface import HuggingFaceEmbeddings
 
-today = datetime.now()
-yesterday = today - timedelta(days=7)
+CHROMA_DIR = "chrome_store"
+COLLECTION = "faq"
+CSV_PATH = os.path.join("data", "faq.csv")
+EMBED_MODEL = "sentence-transformers/all-MiniLM-L6-V2"
 
-start_day = yesterday.strftime("%Y-%m-%d")
-end_day = today.strftime("%Y-%m-%d")
+def load_faq_document(csv_path:str) -> list[Document]:
+    df = pd.read_csv(csv_path)
+    docs = []
+    for _, row in df.iterrows():
+        content = f"Q: {row['question']}: {row['answer']}"
+        docs.append(Document(
+            page_content=content,
+            metadata={"source": "faq", "category": row["category"], "faq_id": str(row[""])}
+        ))
+        
+    return docs
 
-url = f"https://api.open-meteo.com/v1/forecast?latitude=41.01&longitude=28.98&start_date={start_day}&end_date={end_day}&daily=temperature_2m_max,temperature_2m_min&timezone=auto"
-
-response = requests.get(url)
-data = response.json()
-print(data)
-
-daily_data = data["daily"]
-
-df = pd.DataFrame({
-    "date": daily_data["time"],
-    "temperature_2max": daily_data["temperature_2m_max"],
-    "temperature_2min": daily_data["temperature_2m_min"]
-})
-
-df["date"] = pd.to_datetime(df["date"])
-
-plt.figure(figsize=(10,6))
-plt.plot(df["date"], df["temperature_2max"], marker = 'o', label = "Max Temperature")
-plt.plot(df["date"], df["temperature_2min"], marker = 'o', label = "Min Temperature")
-
-plt.xticks(rotation=45)
-plt.title("Milan Status of the Weather -")
-plt.legend()
-
-plt.xlabel("Date")
-plt.ylabel("Temperature (°C)")
-plt.tight_layout()
-
-plt.savefig("weather_chart.png")
-plt.show()
-
-if not os.path.exists("data"):
-    os.makedirs("data")
-
-file_path = "data/milan_weather.csv"
-df.to_csv(file_path, index=True)
-print(f"Data saved to {file_path}")
+def main():
+    print("Loading FAQ documents...")
+    docs = load_faq_document(CSV_PATH)
+    print(f"{len(docs)} FAQ entires loaded.")
+    
+    print("Initalising embedding model...")
+    embeddings= HuggingFaceEmbeddings(model_name=EMBED_MODEL)
+    
+    print(f"Embedding and storing in Chroma collection'{COLLECTION}'...")
+    vectorstore= Chroma.from_documents(
+        documents=docs,
+        embedding=embeddings,
+        collection_name=COLLECTION,
+        persist_directory=CHROMA_DIR
+    )
+    
+    print(f" Done. {vectorstore._collection.count()} vectors stored.")
+    
+if __name__ == "__main__":
+    main()
 
